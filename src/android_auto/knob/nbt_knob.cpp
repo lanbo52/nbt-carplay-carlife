@@ -3412,6 +3412,7 @@ int main(int argc, char** argv) {
         siriMicIfNeeded();
         if (g_telMode) telIfNeeded();
         voiceIfNeeded();
+        ccs.pollLongPress();
         if (!trace) callSourceIfNeeded(most);
         callIfNeeded();
         clock_gettime(CLOCK_MONOTONIC, &t);

@@ -29,6 +29,11 @@ public:
     // Before the client's start(). False: the client has no room for the routes or keys, and the controller stays silent.
     bool attach(most::Client& client, const CcsConfig& cfg, CcsEventCb cb, void* user);
 
+    // Call regularly from the main loop. Fires the voice key at 750 ms while the button is still held, so Siri /
+    // CarLife's voice assistant start without waiting for the release. Does nothing when the button is up or the
+    // press was short.
+    void pollLongPress();
+
 private:
     static void controllerTramp(const most::View& m, void* self);
     static void pttTramp(const most::View& m, void* self);
@@ -36,6 +41,7 @@ private:
     void onController(const most::View& m);
     void onPtt(const most::View& m);
     void onLink(most::LinkState s);
+    void sendAssistant(const char* why);
 
     CcsDecoder dec_;
     PttTracker ptt_;

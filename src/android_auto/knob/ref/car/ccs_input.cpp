@@ -2,7 +2,9 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #include "car/ccs_input.hpp"
 
+#include <pthread.h>
 #include <stdio.h>
+#include <time.h>
 
 namespace nbt {
 namespace car {
@@ -12,6 +14,15 @@ namespace {
 const uint8_t kFBlockController = 0xE5;
 const uint8_t kFBlockSteeringWheel = 0x15;
 const int kFktPttButton1 = 0x512;
+
+// The PTT tracker is fed on the DSI callback thread and polled from the main loop. One controller per process.
+pthread_mutex_t g_pttMx = PTHREAD_MUTEX_INITIALIZER;
+
+uint32_t pttNowMs() {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)((uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000);
+}
 
 // Registered as device controllers, as test_controls does. Delivery itself is switched on by the client's subscriptions
 // (GPS arrived with no key), but E5 and 15 without their keys is untested on the car.
@@ -45,7 +56,9 @@ void CcsInput::linkTramp(most::LinkState s, void* self) { static_cast<CcsInput*>
 
 void CcsInput::onLink(most::LinkState s) {
     if (s == most::kUp) return;
+    pthread_mutex_lock(&g_pttMx);
     ptt_.reset();
+    pthread_mutex_unlock(&g_pttMx);
     CcsEvent ev[CCS_MAX_RESET_EVENTS];
     int n = dec_.reset(ev, CCS_MAX_RESET_EVENTS);
     for (int i = 0; i < n; ++i) {
@@ -54,12 +67,33 @@ void CcsInput::onLink(most::LinkState s) {
     }
 }
 
+void CcsInput::sendAssistant(const char* why) {
+    if (!cb_) return;
+    CcsEvent ev;
+    ev.kind = 1; ev.keycode = AAK_SEARCH; ev.delta = 0; ev.what = "PTT"; ev.cancel = 0;
+    ev.down = 1; cb_(ev, user_);
+    ev.down = 0; cb_(ev, user_);
+    printf("[PTT] %s\n", why);
+}
+
+void CcsInput::pollLongPress() {
+    if (!pttAssistant_ || !cb_) return;
+    pthread_mutex_lock(&g_pttMx);
+    const bool due = ptt_.tick(pttNowMs());
+    pthread_mutex_unlock(&g_pttMx);
+    if (due) sendAssistant("long press reached 750 ms: voice key sent while held");
+}
+
 // The steering-wheel voice button: see car/ptt.hpp. Observe-only unless NBT_PTT_ASSISTANT=1, which sends the Assistant
-// key (AA keycode 84 SEARCH, advertised on input channel 7) after a long press.
+// key (AA keycode 84 SEARCH, advertised on input channel 7) as soon as the press reaches 750 ms. The release then only
+// logs; the old release wait made Siri / CarLife start after the driver let go.
 void CcsInput::onPtt(const most::View& m) {
     if (m.len == 0) return;
     unsigned v = m.data[0];
+    pthread_mutex_lock(&g_pttMx);
     PttTracker::Result r = ptt_.feed((uint8_t)v, m.rxMs);
+    const bool fired = ptt_.longFired();
+    pthread_mutex_unlock(&g_pttMx);
     if (r.kind == PttTracker::kPressed) {
         printf("[PTT] voice button pressed (15/%02X fkt 512 = 01)\n", m.inst);
         return;
@@ -67,14 +101,12 @@ void CcsInput::onPtt(const most::View& m) {
     if (r.kind == PttTracker::kIgnored) { printf("[PTT] voice button state %u (ignored)\n", v); return; }
     if (r.kind == PttTracker::kCancelled) { printf("[PTT] voice button cancelled\n"); return; }
     bool lng = r.kind == PttTracker::kReleasedLong;
-    printf("[PTT] voice button released after %u ms (%s press%s)\n", (unsigned)r.heldMs, lng ? "long" : "short",
-           lng ? (pttAssistant_ ? ": Google Assistant" : "; NBT_PTT_ASSISTANT=1 would start the Assistant") : ": iDrive voice");
-    if (lng && pttAssistant_ && cb_) {
-        CcsEvent ev;
-        ev.kind = 1; ev.keycode = AAK_SEARCH; ev.delta = 0; ev.what = "PTT"; ev.cancel = 0;
-        ev.down = 1; cb_(ev, user_);
-        ev.down = 0; cb_(ev, user_);
-    }
+    const char* how = lng ? (fired ? ": voice key already sent while held"
+                                    : pttAssistant_ ? ": voice key on release (timer missed)"
+                                                    : "; NBT_PTT_ASSISTANT=1 would start the Assistant")
+                          : ": iDrive voice";
+    printf("[PTT] voice button released after %u ms (%s press%s)\n", (unsigned)r.heldMs, lng ? "long" : "short", how);
+    if (lng && pttAssistant_ && cb_ && !fired) sendAssistant("long press: voice key sent on release (timer missed)");
 }
 
 void CcsInput::onController(const most::View& m) {

@@ -23,7 +23,7 @@ A fork of [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-androi
 | **iDrive controller** | Turn, tilt, push and BACK control the phone. MENU, MEDIA, COM and OPTION go to iDrive while the phone keeps running; NAV brings it back |
 | **Sound over USB** | Music, navigation and system sounds play through the car as their own audio source. Playback on the phone switches to it; choosing another source pauses the phone |
 | **Over the radio** | Navigation prompts and voice assistant answers play over the radio (or any other source), which carries on afterwards |
-| **Steering wheel** | Roller = next / previous track, push = play / pause on the phone's source. Long press on the voice button = Google Assistant / Siri, short press = BMW voice control |
+| **Steering wheel** | Roller = next / previous track, push = play / pause on the phone's source. Long press on the voice button = Google Assistant / Siri at 0.75 s (no need to release), short press = BMW voice control |
 | **Car microphone** | The voice assistant hears the car's microphones |
 | **Calls** | A call in iDrive pauses the phone's music and resumes it afterwards |
 | **Night mode** | Android Auto: maps go dark with the headlights on |

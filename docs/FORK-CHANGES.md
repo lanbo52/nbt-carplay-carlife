@@ -79,9 +79,10 @@ averaged, interpolated to 16 kHz mono, amplified x4 (`NBT_MIC_GAIN` 1..16) and s
 closes the microphone. No echo cancellation (the phone turns its own sound down while the Assistant listens).
 `NBT_MIC=0` turns it off; `NBT_MIC_ENDPOINT` / `NBT_MIC_RATE` / `NBT_MIC_CHANNELS` select another endpoint. Each
 capture ends with an `AA_MIC ... closed` line in the session log with the level (peak and RMS), so silence can be told
-from speech. A long press (0.75 s or more) of the steering-wheel voice button starts the Assistant while Android Auto
-is on screen (`nbt_knob`, NBT-AAD's code, sends the phone key 84 on release; `native_service` sets
-`NBT_PTT_ASSISTANT=1`, `=0` leaves the button to iDrive). A short press stays with BMW's voice control.
+from speech. A long press (0.75 s or more) of the steering-wheel voice button starts the Assistant / Siri / CarLife's
+voice assistant **as soon as it has been held 0.75 s**, without waiting for the release (`nbt_knob`, NBT-AAD's code,
+sends the phone key 84 from `CcsInput::pollLongPress`; `native_service` sets `NBT_PTT_ASSISTANT=1`, `=0` leaves the
+button to iDrive). A short press stays with BMW's voice control.
 From the phone's voice session start to its end (the session marks it with `/fs/ram3/nbt-aa-voice`, patch
 `nbt-aad-aa_session-voice-session`), while another source plays (radio, Bluetooth, ...), `nbt_knob` builds connection
 `b8` as for a prompt: that source is muted while the Assistant listens, thinks and answers, however long that takes.
