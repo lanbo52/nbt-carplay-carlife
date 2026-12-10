@@ -173,64 +173,20 @@ bool sessionRunning();
 // the Android Auto picture is on screen AND a phone session runs (NAV's audio action)
 bool aaActive() { return access("/fs/ram3/nbt-aa-hidden", F_OK) != 0 && sessionRunning(); }
 
-/* Forward declarations for onC20Key below (both are defined further down: the cluster-list events at kl::, the long
- * push time with the roller's key codes). */
+/* Forward declarations for the steering wheel roller's cluster-list events (kl), used by onWheel below. */
 namespace kl { enum Ev { kTurn, kPush, kLong, kPhone, kSkip }; void event(int ev, int arg); }
 
-/* The roller's three media keys and the press state. Declared here because onC20Key (this car's push, see below) keeps
- * the same state a C31 push does; the values and their NBT_ overrides are set up further down. */
+/* The steering wheel roller's three media keys and the press state (C30/C31 in onWheel; NBT_ overrides below). */
 unsigned g_wheelUp = 87, g_wheelDown = 88, g_wheelPush = 85;
 bool g_wheelPushDown = false;     // under g_backMx (callback thread and main loop)
 bool g_wheelPushLong = false;     // this press was long (handled), its release does nothing
 long long g_wheelPushDownMs = 0;
 int g_pushLongMs = 700;
 
-/* The older CCS controller of this car reports the roller's push inside its C20 message (car 2026-12-07).
- *
- * The docs and the C31 path describe the push as its own message (CLUSTER-LISTS.md: "C31 push (01 / 00)"), and this
- * car never sends a C31 at all - `grep -c C31 knob.log` was 0 over a whole session. What it does send, per push, is a
- * pair of C20 messages from the controller to the HMI:
- *
- *     01 1d d0 01 00 1e 01     pressed   (byte 3 = 01, byte 5 = 1e: the roller as the key)
- *     01 1d d1 00 00 1e 01     released  (byte 3 = 00)
- *
- * Byte 2 is the counter, byte 5 is which key (1e = the roller's push, 1d = a tilt, 1e with byte 4 = 00 in the C10
- * turn messages), so a press is "byte 3 = 01" with "byte 5 = 1e". Nothing else in the C20 stream has that shape: the
- * tilts carry 01 with a non-zero byte 4 and byte 5 = 1d (TILT_RIGHT was `01 02 1d 01`). Turning the roller comes as
- * C10 on this car (`01 1d 01 80 01 1e 00`), which CcsInput already decodes into kl::kTurn.
- *
- * Until now onC20 only took the counter out of these messages, so the push was dropped and the roller could skip
- * tracks but not pause them (user 2026-12-07). The event goes through kl::event(kPush) exactly as a C31 push would, so
- * onPush -> mediaKey(NBT_WHEEL_PUSH, default 85 PLAY_PAUSE) is the same path in both controllers. */
-void onC20Key(const nbt::most::View& m) {
-    static bool down = false;
-    static long long lastMs = 0;
-    if (m.len < 7 || m.data[5] != 0x1e || m.data[4] != 0x00) return;   // not the roller's push
-    const bool pressed = m.data[3] != 0x00;
-    const long long now = nowMs();
-    if (now - lastMs < 40) return;                                     // the same message per HMI receiver
-    lastMs = now;
-    if (pressed == down) return;                                       // no change (the roller repeats itself)
-    down = pressed;
-    /* The same state a C31 push keeps, so a long push stays a long push here too: the main loop's
-     * wheelLongIfNeeded() looks at these three (overlay menu, recent calls / favourites) and the release below reads
-     * g_wheelPushLong to know whether the long push already used this press. */
-    pthread_mutex_lock(&g_backMx);
-    if (down) {
-        g_wheelPushDown = true;
-        g_wheelPushDownMs = now;
-        g_wheelPushLong = false;
-        pthread_mutex_unlock(&g_backMx);
-        return;
-    }
-    g_wheelPushDown = false;
-    const bool wasLong = g_wheelPushLong;
-    pthread_mutex_unlock(&g_backMx);
-    /* Short press: pause / play. A press that reached NBT_PUSH_LONG_MS already went to the cluster's lists, so its
-     * release does nothing (as with a C31 push). */
-    if (!wasLong) kl::event(kl::kPush, 0);
-}
-
+/* C20 push with cluster 0x1E, sensor 1 is the iDrive knob's CENTRE, not the steering wheel roller. CcsDecoder
+ * already turns it into DPAD_CENTER (AA key 23); it must not also be a media key. Car 2026-12-10: an extra C20
+ * handler sent PLAY_PAUSE next to the select, so pressing the knob's centre paused CarPlay/CarLife music. The
+ * steering wheel roller has its own C31 path (onWheel). */
 void onC20(const nbt::most::View& m, void*) {
     if (m.len < 7) return;
     pthread_mutex_lock(&g_backMx);
@@ -247,9 +203,6 @@ void onC20(const nbt::most::View& m, void*) {
         g_ccsSrc = m.src; g_ccsDst = m.dst; g_ccsCounter = m.data[2]; g_counterKnown = true;
     }
     pthread_mutex_unlock(&g_backMx);
-    /* This car's roller push arrives in the C20 stream (no C31 at all), so it is taken here. Our own C20 keys
-     * (sendHmiKey: MENU / BACK for the HMI plugin) come back with our own device as the source and must not count. */
-    if (!(g_selfDev && m.src == g_selfDev)) onC20Key(m);
 }
 
 // every E5 message, first (see g_e5): remembered for the key events CcsInput makes of it; the controller learned from
@@ -334,7 +287,7 @@ bool wheelAllowed(const char* what) {
 }
 
 // the instrument cluster's lists (below, before main): the roller, its push and long push, the PHONE key go to them
-/* kl::Ev / kl::event are declared further up, before onC20Key (which raises kl::kPush for the roller's push). */
+/* kl::Ev / kl::event are declared further up; onWheel raises kl::kPush for the steering wheel roller's push. */
 
 // Radio panel skip keys (upstream v2026.12.08, JayJay3071; car 2026-11-13: 15/0C fkt C07, one byte, 02 while the key
 // is pressed, 00 released; 01 taken as the other key, not seen in that trace; user 2026-12-08: the keys did nothing

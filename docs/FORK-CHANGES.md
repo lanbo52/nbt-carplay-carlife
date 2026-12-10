@@ -44,6 +44,7 @@ screen.
 | Input | Behaviour now |
 | --- | --- |
 | Tilts | Go to the phone only: the hold state is iDrive's TerminalUI page in full screen (2026-11-28), which keeps them from iDrive (the earlier tilt right / BACK tricks sent to iDrive are gone) |
+| Rotary knob centre | Select only (`DPAD_CENTER`, AA key 23). It must never be `PLAY_PAUSE`: a C20 handler added 2026-12-07 did that too, so the centre paused CarPlay/CarLife music; removed 2026-12-10. The steering wheel roller has its own C31 push below |
 | BACK | Short press: the phone (sent on the release; without a session, on the main page in full screen, iDrive's as a long press). Held 700 ms (`NBT_BACK_LONG_MS`): iDrive's BACK; the picture hides, the page goes back to normal view and nbt_knob sends BACK to iDrive again |
 | BACK held elsewhere | 700 ms: brings Android Auto / CarPlay to the front from any screen ("Hold BACK to show"; iDrive acts on BACK only on the release) |
 | OPTION | Hides the picture; iDrive opens the hold page's option panel ("CarPlay" / "Android Auto") with "CarPlay Settings" / "Android Auto Settings" (plain "Settings" without a phone), which also has "Connect automatically" and "Listen to ..."; BACK there goes back to the picture |
