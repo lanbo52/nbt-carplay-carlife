@@ -26,6 +26,9 @@ permissions:
 
 jobs:
   build:
+    # A fresh fork has no local.7z / VM_ARCHIVE_URL / RES_7Z_PASSWORD. Set the repository variable BUILD_ENABLED=true
+    # after adding both secrets; until then the push is kept but the release job is skipped instead of failing.
+    if: ${{ vars.BUILD_ENABLED == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
