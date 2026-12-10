@@ -222,3 +222,10 @@ tx 1. Der Entfernungsbalken erscheint erst unter 1 km.
   - `--demo` zeigt feste Testdaten.
   - `--frames` zeichnet Testrahmen in 0x21, 0x23 und 0x1D.
   - `--bmp VARIANTE INST STRASSE` dient zum Testen der C04/C05-Varianten.
+## HUD (82/02)
+
+`nbt_cluster --hud` sends the same `nav.state` guidance to FBlock 82 instance 02 (head-up display) with the old-IC
+layout (field 5 picture, fields 2/3/4 street/distance/unit). It probes `ImageGetSize` on 82/02 field 5 and exits when
+nothing answers, so a car without a HUD is unaffected. `boot.sh` starts this probe unless `NbtAndroidAutoRT/hud-off`
+exists. **Not car-tested**: the 82/02 instance and the field layout are inferred from the 82/00 documentation; the
+first HUD car must check `nbt-hud.log` (`layout 6wa: picture field 5 is ...`, `show`, `big arrow`) and the HUD itself.

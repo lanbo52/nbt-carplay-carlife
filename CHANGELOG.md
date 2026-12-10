@@ -20,7 +20,9 @@ date (`2026.12.07.2` and older).
  `11 01` header), handles ack / `51 01` / `7F 11 xx` / `78` responsePending, and the GUI restart goes to the gateway
  without requiring an SSH login first (field → search → stored gateway). The iDrive knob's centre is select-only
  (`DPAD_CENTER`); an extra C20 handler had also sent `PLAY_PAUSE`, so pressing the centre paused CarPlay/CarLife music.
-Removed; the steering wheel roller's C31 push still sends `PLAY_PAUSE`.
+ Removed; the steering wheel roller's C31 push still sends `PLAY_PAUSE`. Head-up display: `nbt_cluster --hud` uses
+ FBlock 82/02 and the old-IC layout, probes field 5 and exits when no HUD answers; `boot.sh` starts it unless
+ `NbtAndroidAutoRT/hud-off` exists. HUD support is not car-tested.
 - **1.6.3** — CarLife knob axis: `nbt_carlife` reads `NbtAndroidAutoRT/carlife.knob-axis`
   (`horizontal` / `vertical`). `horizontal` makes the rotary send `MOVE_LEFT`/`MOVE_RIGHT` for the launcher grid;
   `vertical` keeps the old `MOVE_UP`/`MOVE_DOWN`; `--knob-axis` overrides. Default is vertical, so without the file

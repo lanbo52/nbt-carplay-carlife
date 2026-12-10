@@ -49,6 +49,7 @@ long long nowMs() { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); retur
 
 const uint16_t kKombi = 0x0101;
 const uint8_t kFb = 0x82;
+uint8_t g_fbInst = 0;   // 82/00 = instrument cluster, 82/02 = head-up display (--hud)
 const unsigned kIconA = 0x18, kIconB = 0x19;         // RoadIcon bitmap areas, 305 x 44 (the top line)
 const unsigned kLanes = 0x23, kLanesAlt = 0x24;     // flat strip at the bottom, 283 x 40: lane row
 const unsigned kArea = 0x17, kStreet = 0x1a, kDist = 0x1b, kUnit = 0x1c, kDraw = 0x1f, kOther = 0x20, kBar = 0x35;
@@ -94,7 +95,7 @@ void send(uint16_t fkt, const std::vector<uint8_t>& data, int tx = -1) {
     nbt::most::Msg m;
     m.txType = tx < 0 ? g_lay->tx : (uint32_t)tx;   // HUDTerminal: transmission type 4 (6WB) / 0 (6WA), TXControl 0
     m.varTag = 1; m.varVal = 0;
-    m.dst = kKombi; m.src = 0; m.fblock = kFb; m.inst = 0; m.fkt = fkt; m.opType = 6; m.hdrTag = 0xFFFFu;
+    m.dst = kKombi; m.src = 0; m.fblock = kFb; m.inst = g_fbInst; m.fkt = fkt; m.opType = 6; m.hdrTag = 0xFFFFu;
     m.data = data;
     pthread_mutex_lock(&g_mx);
     Pending& p = g_pend[g_pendNext++ % 128];
@@ -111,6 +112,7 @@ volatile unsigned g_benchInst = 0; volatile int g_benchOp = -1; volatile long lo
 volatile int g_sizeInst = -1, g_sizeAnswer = 0;      // 1 = size, 2 = error
 volatile unsigned g_sizeW = 0, g_sizeH = 0;
 void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
+    if (m.inst != g_fbInst) return;                 // 82/00 cluster and 82/02 HUD must not mix
     if (g_sizeInst >= 0 && cls != nbt::most::kTxStatus && m.fblock == kFb && m.src == kKombi && m.fkt == 0xC04) {
         const bool mine = m.len >= 2 && (int)((m.data[0] << 8) | m.data[1]) == g_sizeInst;
         if ((m.op == 0xC || m.op == 0xD) && mine && m.len >= 6) {     // [inst]([01])[w u16][h u16]
@@ -886,6 +888,13 @@ std::string clusterLayoutFile()
     const size_t z = s.find_last_not_of(ws);
     return s.substr(a, z - a + 1);
 }
+void use6wa(unsigned w, unsigned h) {
+    g_lay = &k6wa;
+    // without lift and stretch the big-arrow drawings span about x 36..196, y 40..176: fit and centre
+    g_lift = 0; kStretch = 1;
+    g_sc = std::min((w - 4) / 160.0, (h - 4) / 136.0);
+    g_ox = w / 2.0 - 116 * g_sc; g_oy = h / 2.0 - 108 * g_sc;
+}
 // 6WB first (its picture plane 0x1F, 3-byte request, tx 4), then the old-IC picture field 5 (2 bytes, tx 0). A few
 // rounds: right after a cold start the cluster may not answer yet. Nothing answers -> 6WB, as before.
 void pickLayout(const std::string& requested) {
@@ -909,19 +918,28 @@ void pickLayout(const std::string& requested) {
         if (!w) { printf("[cluster] layout: no size answer, 6wb\n"); g_lay = &k6wb; return; }
     } else if (askSize(5, false, 0) == 1 && g_sizeW && g_sizeH) { w = g_sizeW; h = g_sizeH; }
     if (!w || !h) { w = 126; h = 77; }                  // forced 6wa without an answer: the size seen in the car
-    g_lay = &k6wa;
-    // without lift and stretch the big-arrow drawings span about x 36..196, y 40..176: fit and centre
-    g_lift = 0; kStretch = 1;
-    g_sc = std::min((w - 4) / 160.0, (h - 4) / 136.0);
-    g_ox = w / 2.0 - 116 * g_sc; g_oy = h / 2.0 - 108 * g_sc;
+    use6wa(w, h);
     printf("[cluster] layout 6wa: picture field 5 is %ux%u, scale %.2f\n", w, h, g_sc);
+}
+// 82/02 is the head-up display's HUDTerminal instance. Its field 5 is the old-IC picture plane; a car without a HUD
+// has no such instance, so the probe exits and the process does nothing.
+bool pickHud() {
+    unsigned w = 0, h = 0;
+    for (int round = 0; round < 3 && !g_stop; ++round) {
+        if (askSize(5, false, 0) == 1 && g_sizeW && g_sizeH) { w = g_sizeW; h = g_sizeH; break; }
+        sleep(2);
+    }
+    if (!w || !h) { printf("[hud] no answer on 82/02 field 5: no HUD here\n"); return false; }
+    use6wa(w, h);
+    printf("[hud] layout 6wa: picture field 5 is %ux%u, scale %.2f\n", w, h, g_sc);
+    return true;
 }
 }
 
 int main(int argc, char** argv) {
     long seconds = 0;
     std::string layout = "auto";
-    bool demo = false, frames = false, doBench = false, doBench2 = false, doMapDemo = false; unsigned mapInst = 0x21;
+    bool demo = false, frames = false, doBench = false, doBench2 = false, doMapDemo = false, hud = false; unsigned mapInst = 0x21;
     int bmpVariant = -1; unsigned bmpInst = 0x18; std::string bmpRoad = "A66";
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atol(argv[++i]);
@@ -932,15 +950,17 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--bench2")) doBench2 = true;
         else if (!strcmp(argv[i], "--mapdemo")) doMapDemo = true;   // with --seconds
         else if (!strcmp(argv[i], "--mapinst") && i + 1 < argc) mapInst = (unsigned)strtoul(argv[++i], 0, 16);   // bitmap throughput test (car parked, no route)
+        else if (!strcmp(argv[i], "--hud")) hud = true;   // FBlock 82/02, old-IC layout; exits if no HUD answers
         else if (!strcmp(argv[i], "--demo")) demo = true;   // fixed test data instead of the phone (with --seconds)
         else if (!strcmp(argv[i], "--bmp") && i + 3 < argc) {   // --bmp VARIANT INST(hex) ROAD   e.g. --bmp 1 18 A66
             bmpVariant = atoi(argv[++i]); bmpInst = (unsigned)strtoul(argv[++i], 0, 16); bmpRoad = argv[++i];
         }
-        else { fprintf(stderr, "usage: %s [--seconds N] [--layout auto|6wa|6wb] | --bmp VARIANT INST ROAD\n", argv[0]); return 2; }
+        else { fprintf(stderr, "usage: %s [--seconds N] [--layout auto|6wa|6wb] [--hud] | --bmp VARIANT INST ROAD\n", argv[0]); return 2; }
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
+    g_fbInst = hud ? 2 : 0;
     signal(SIGTERM, onSignal); signal(SIGINT, onSignal); signal(SIGPIPE, SIG_IGN);
-    if (!g_most.setTap(&onMsg, NULL) || !g_most.start("NBTPROJ_CLUSTER")) return 3;
+    if (!g_most.setTap(&onMsg, NULL) || !g_most.start(hud ? "NBTPROJ_HUD" : "NBTPROJ_CLUSTER")) return 3;
     for (int w = 0; w < 50 && g_most.state() != nbt::most::kUp && !g_stop; ++w) usleep(100000);
     if (g_most.state() != nbt::most::kUp) { printf("[cluster] MOST link not up\n"); return 3; }
     printf("[cluster] v2 up, own device 0x%04X\n", g_most.deviceId());
@@ -984,7 +1004,11 @@ int main(int argc, char** argv) {
         printf("[bmp] done\n"); fflush(stdout); _exit(0);
     }
 
-    pickLayout(layout);
+    if (hud) {
+        if (!pickHud()) return 0;
+    } else {
+        pickLayout(layout);
+    }
     const Layout& L = *g_lay;
     const long long t0 = nowMs();
     bool shown = false, barShown = false;

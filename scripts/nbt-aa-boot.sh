@@ -188,6 +188,12 @@ if test -f $P/nbt_cluster -a ! -e $P/cluster-off; then
   cp $P/nbt_cluster $R/nbt_cluster && chmod 700 $R/nbt_cluster
   (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
   echo 'cluster guidance started'
+  # Head-up display: the same nav.state on FBlock 82/02 (old-IC layout). The process probes field 5 and exits on a car
+  # without a HUD. Disable: touch $P/hud-off.
+  if test ! -e $P/hud-off; then
+    (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster --hud </dev/null > /fs/ram3/nbt-hud.log 2>&1 &)
+    echo 'HUD guidance probe started'
+  fi
 fi
 
 # Diagnostic logs on PERSISTENT storage (car 2026-11-07: after an Android Auto drop-out SSH only worked again after a
@@ -226,6 +232,7 @@ fi
       done
       tail -200 $R/knob.log > $L/knob-tail.log 2>/dev/null
       tail -100 /fs/ram3/nbt-cluster.log > $L/cluster-tail.log 2>/dev/null
+      tail -100 /fs/ram3/nbt-hud.log > $L/hud-tail.log 2>/dev/null
       sloginfo 2>/dev/null | grep -e DisplayManagerScreen -e nvideocapture -e 'WindowVisible' -e 'zorder' -e 'NVRM' -e watchdog -e nme -e Nme -e NME -e udio | tail -60 > $L/slog-tail.txt
     fi
     sleep 5

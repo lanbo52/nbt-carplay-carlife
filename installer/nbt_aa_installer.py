@@ -942,7 +942,7 @@ DIAG_FIXED_FILES = (
     '/fs/ram3/nbt-aa-keyposition', '/fs/ram3/nbt-aa-hmidisplay',
     '/fs/ram3/nbt-aa-call', '/fs/ram3/nbt-aa-callinfo', '/fs/ram3/nbt-aa-phonecall',
     '/fs/ram3/nbt-aa-source', '/fs/ram3/nbt-aa-auxsource', '/fs/ram3/nbt-aa-headlights',
-    '/fs/ram3/nbt-cluster.log', '/fs/ram3/nbt-cluster-6wa.log', '/fs/ram3/hud-82-trace.txt',
+    '/fs/ram3/nbt-cluster.log', '/fs/ram3/nbt-cluster-6wa.log', '/fs/ram3/nbt-hud.log', '/fs/ram3/hud-82-trace.txt',
     '/fs/ram3/nbt-aa-native/native.log', '/fs/ram3/nbt-aa-native/knob.log',
     '/fs/ram3/nbt-aa-native/switch.log', '/fs/ram3/nbt-aa-native/reset.log',
     '/fs/ram3/nbt-aa-native/window.log', '/fs/ram3/nbt-aa-native/live_file.log',
