@@ -15,7 +15,10 @@ date (`2026.12.07.2` and older).
  `g_pdcActive` is stale, and treats every non-1 `sensors.PDCStatus` value as off. The report came from a `Multimedia`
  entry (applicationType Multimedia, application 1); ConnectedDrive (`OnlineServices`, application 7) returns to our
  page by itself and was already working. The same fix covers CarPlay and CarLife (both use the shared plugin and
- `nbt-aa-hidden`; only their key-frame recovery code differs).
+ `nbt-aa-hidden`; only their key-frame recovery code differs). "Restart NBT" is fixed too: `reset_head_unit()` now
+ sends the reference installer's working HSFZ packet (`00 00 00 04 00 01 F4 63 11 01`, not the old broken
+ `11 01` header), handles ack / `51 01` / `7F 11 xx` / `78` responsePending, and the GUI restart goes to the gateway
+ without requiring an SSH login first (field → search → stored gateway).
 - **1.6.3** — CarLife knob axis: `nbt_carlife` reads `NbtAndroidAutoRT/carlife.knob-axis`
   (`horizontal` / `vertical`). `horizontal` makes the rotary send `MOVE_LEFT`/`MOVE_RIGHT` for the launcher grid;
   `vertical` keeps the old `MOVE_UP`/`MOVE_DOWN`; `--knob-axis` overrides. Default is vertical, so without the file

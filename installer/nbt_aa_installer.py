@@ -311,6 +311,9 @@ T = {
                            'installieren.',
                            'No gateway found: put its IP into the "Gateway" field and install once more.',
                            '没有找到网关：请把地址填进上面的“网关”一栏，然后再安装一次。'),
+    'restart_unreachable': ('Das Gateway %s ist nicht erreichbar (%s). Stimmt die Adresse, ist die Zuendung an?',
+                            'The gateway %s cannot be reached (%s). Is the address right, is the ignition on?',
+                            '网关 %s 无法连接（%s）。地址对吗？点火开关打开了吗？'),
     'restart_refused': ('Das NBT hat den Neustart abgelehnt (Antwort 7F 11 %02X).',
                         'The NBT refused the restart (answer 7F 11 %02X).',
                         'NBT 拒绝了重启请求（应答 7F 11 %02X）。'),
@@ -658,45 +661,48 @@ def stored_gateway(nbt, root=''):
     return out.decode('ascii', 'replace').strip()
 
 
-def reset_head_unit(gateway, timeout=6.0):
+def reset_head_unit(gateway, timeout=5.0):
     """Restart the head unit from this computer: UDS 11 01 (hardReset) to 0x63 through the gateway's HSFZ port 6801.
 
-    The same request as the page's "Restart system" (nbt_reset). Works with nothing installed on the head unit.
-    Never /sbin/shutdown: that locks the boot until the battery is disconnected.
+    The packet is the one the 2026.12.08 installer used and the car accepted: HSFZ length 4, control 1, tester 0xF4,
+    target 0x63, UDS 11 01.  The earlier version sent only the UDS bytes with a broken header, so the gateway never
+    answered.  This works with nothing installed on the head unit.  Never /sbin/shutdown: that locks the boot until
+    the battery is disconnected.
     """
     if not gateway:
         raise InstallError(tr('restart_no_gateway'))
-    request = bytes([0x11, 0x01])
-    control = bytes([0x01, 0x00]) + len(request).to_bytes(2, 'big') + b'\xff\xff\xff\xff'
-    body = control + request
-    sock = socket.create_connection((gateway, 6801), timeout=timeout)
+
+    def exact(sock, count):
+        data = b''
+        while len(data) < count:
+            piece = sock.recv(count - len(data))
+            if not piece:
+                raise ConnectionError('connection closed')
+            data += piece
+        return data
+
+    request = struct.pack('>IH', 4, 0x0001) + bytes((0xF4, 0x63, 0x11, 0x01))   # tester F4 -> head unit 63
     try:
-        sock.settimeout(timeout)
-        sock.sendall(body)
-
-        def exact(count):
-            data = b''
-            while len(data) < count:
-                piece = sock.recv(count - len(data))
-                if not piece:
+        with socket.create_connection((gateway, 6801), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(request)
+            for _ in range(8):
+                length, control = struct.unpack('>IH', exact(sock, 6))
+                if length < 2 or length > 256:
                     break
-                data += piece
-            return data
-
-        head = exact(4)
-        if len(head) < 4:
-            raise InstallError(tr('restart_no_answer') % gateway)
-        length = int.from_bytes(head[2:4], 'big')
-        answer = exact(length) if length else b''
-        if len(answer) >= 3 and answer[-3] == 0x7F:
-            raise InstallError(tr('restart_refused') % answer[-1])
-        if not answer:
-            raise InstallError(tr('restart_no_answer') % gateway)
-    finally:
-        try:
-            sock.close()
-        except Exception:
-            pass
+                body = exact(sock, length)
+                if control == 0x0002:                       # the gateway's ack of our request
+                    continue
+                if length >= 4 and body[2:4] == b'\x51\x01':
+                    return                                  # accepted, the head unit reboots
+                if length >= 5 and body[2:4] == b'\x7f\x11':
+                    if body[4] == 0x78:                     # responsePending
+                        continue
+                    raise InstallError(tr('restart_refused') % body[4])
+                break
+    except OSError as exc:                                  # no route, refused, timeout, closed
+        raise InstallError(tr('restart_unreachable') % (gateway, exc))
+    raise InstallError(tr('restart_no_answer') % gateway)
 
 
 def preflight(nbt, log, root):
@@ -1406,6 +1412,23 @@ def run_gui(args):
         def work():
             nbt = None
             try:
+                if action == 'restart':
+                    # Straight to the gateway, like the reference installer: no SSH login is needed for this path.
+                    target = gateway
+                    if not target and not args.root:
+                        log(tr('gateway_searching'))
+                        target = find_gateway(host)
+                        if target:
+                            messages.put('\0gateway ' + target)
+                    if not target:
+                        nbt = Nbt(host, port, user, password=password or None, key_file=args.key, log=log)
+                        target = stored_gateway(nbt, args.root)
+                    if not target:
+                        raise InstallError(tr('restart_no_gateway'))
+                    log(tr('restart_sending') % target)
+                    reset_head_unit(target)
+                    log(tr('done_restart'))
+                    return
                 nbt = Nbt(host, port, user, password=password or None, key_file=args.key, log=log)
                 if action == 'logs':
                     save_logs(nbt, log, extra, args.root)
@@ -1414,15 +1437,6 @@ def run_gui(args):
                             menu=menu_choices.get(menu_label_var.get(), MENU_DEFAULT),
                             weight=WEIGHT_DEFAULT,
                             knob=bool(knob_var.get()))
-                elif action == 'restart':
-                    target = gateway or stored_gateway(nbt, args.root)
-                    if not target and not args.root:
-                        target = find_gateway(host)
-                    if not target:
-                        raise InstallError(tr('restart_no_gateway'))
-                    log(tr('restart_sending') % target)
-                    reset_head_unit(target)
-                    log(tr('done_restart'))
                 else:
                     uninstall(nbt, log, args.root)
             except InstallError as exc:

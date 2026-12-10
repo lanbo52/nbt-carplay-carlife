@@ -67,6 +67,8 @@ python3 nbt_aa_installer.py --cli install
 The first line installs paramiko (version 4 no longer supports the NBT's old `ssh-rsa`), the second opens the window,
 the third installs from the terminal (`--gateway <ip>` sets the gateway address, otherwise it is searched);
 `--cli reboot` reboots the head unit (`nbt_reset` through the gateway, as "Restart system"). The `payload/` folder must be next to the script.
+**Restart NBT** sends the HSFZ reset packet directly to the gateway (port 6801) and needs no SSH login; the GUI uses
+the Gateway field, then a LAN search, then the gateway stored on the head unit.
 
 ## For developers
 
