@@ -4,6 +4,13 @@ Versions are the release number of the installer payload (its `manifest.json` `v
 written to the car's `NbtAndroidAutoRT/VERSION`). Payloads built before this file said so are named after their build
 date (`2026.12.07.2` and older).
 
+- **1.6.5** - Cluster text safety for the two cases 1.6.4 exposed. `cluster.utf16` now enables UTF-16BE only when its
+ first character is `1`; an empty file from the older `touch` instruction is ignored, because some 6WB clusters reject
+ UTF-16BE and lose the whole guidance area. With `1`, only text that needs UTF-16 (Chinese) uses it; ASCII stays
+ ISO-8859-15. A `cluster.layout=6wa` file is checked against the 6WB picture field and falls back to 6wb, so a stale
+ 6wa file on a full-LCD car no longer blanks it; `6wa-force` keeps the explicit 6WA override. Startup logs the chosen
+ encoding (`6wb text: ISO-8859-15` / `UTF-16BE for Chinese`, `6wa text: UTF-16BE`). Payload 1.6.5, exe
+ `NBT-CarPlay-CarLife-Installer-1.6.5.exe`; not car-tested.
 - **1.6.4** - 6WA cluster fix: `nbt_cluster` opens the old-IC panel 1 and sends the `20E` 5/6 buffer swap; it also
  reads `NbtAndroidAutoRT/cluster.layout` (`6wa`/`6wb`) so a 6WA car does not fall back to 6WB. Car test: a temporary
  `nav.state` with TEST ROAD / 500 m / right arrow displays on the 6WA cluster. Payload 1.6.4, exe

@@ -26,7 +26,7 @@
 //   filled polygons. The picture field there is 126 x 77; the arrows below are scaled into the size the cluster reports.
 // The layout is detected at start (--layout auto): ImageGetSize of 0x1F answered -> 6WB, else of field 5 -> 6WA, no
 // answer -> 6WB as before. --layout 6wa|6wb forces one.
-// usage: nbt_cluster [--seconds N] [--layout auto|6wa|6wb]      Needs LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib (DSI library).
+// usage: nbt_cluster [--seconds N] [--layout auto|6wa|6wb|6wa-force]      Needs LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib (DSI library).
 #include "most/client.hpp"
 #include <algorithm>
 #include <ctype.h>
@@ -223,10 +223,20 @@ void putUtf16(std::vector<uint8_t>& b, const std::string& s) {
 //   6WB: ISO-8859-15, the encoding 1.2 used and the only one proven on this car. 1.6 switched to UTF-16BE whenever
 //        the text contained a character ISO cannot carry (Chinese road names); some 6WB clusters reject UTF-16BE and
 //        take the whole guidance area down. Reverted: 6WB stays ISO unless explicitly asked otherwise.
-//   cluster.utf16 = 1 re-enables UTF-16BE for a 6WB cluster known to accept it (then Chinese road names show instead of "?").
+//   1.6.5: only a file whose first character is '1' enables UTF-16BE. A plain `touch` (the old instructions) is
+//        ignored: that empty file made some 6WB clusters lose the whole guidance area. With "1" only text that
+//        needs UTF-16 (Chinese) is sent that way; ASCII still goes out as ISO.
 bool utf16ForcedOff() {
     static int cached = -1;
-    if (cached < 0) cached = access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster.utf16", F_OK) != 0 ? 1 : 0;
+    if (cached < 0) {
+        cached = 1;
+        if (FILE* f = fopen("/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster.utf16", "r")) {
+            char b[8] = { 0 };
+            if (fgets(b, sizeof(b), f) && b[0] == '1') cached = 0;
+            else printf("[cluster] cluster.utf16 has no '1': ignored (6WB stays ISO)\n");
+            fclose(f);
+        }
+    }
     return cached == 1;
 }
 void text(unsigned inst, const std::string& s) {
@@ -899,10 +909,16 @@ void use6wa(unsigned w, unsigned h) {
 // rounds: right after a cold start the cluster may not answer yet. Nothing answers -> 6WB, as before.
 void pickLayout(const std::string& requested) {
     std::string want = requested;
+    bool fromFile = false, force6wa = false;
     const std::string file = clusterLayoutFile();
-    if (want == "auto" && (file == "6wa" || file == "6wb")) {
+    if (want == "auto" && (file == "6wa" || file == "6wb" || file == "6wa-force")) {
         printf("[cluster] cluster.layout=%s (file)\n", file.c_str());
         want = file;
+        fromFile = true;
+    }
+    if (want == "6wa-force") {
+        want = "6wa";
+        force6wa = true;
     }
     unsigned w = 0, h = 0;
     if (want == "6wb") { g_lay = &k6wb; printf("[cluster] layout 6wb (forced)\n"); return; }
@@ -916,7 +932,17 @@ void pickLayout(const std::string& requested) {
             sleep(2);
         }
         if (!w) { printf("[cluster] layout: no size answer, 6wb\n"); g_lay = &k6wb; return; }
-    } else if (askSize(5, false, 0) == 1 && g_sizeW && g_sizeH) { w = g_sizeW; h = g_sizeH; }
+    } else {
+        // A stale cluster.layout=6wa on a full-LCD car used to blank the whole guidance area. 6wa from the file is
+        // therefore checked against the 6WB picture field first; "6wa-force" (or --layout 6wa) skips this check.
+        if (fromFile && !force6wa && askSize(kDraw, true, 4) == 1 && g_sizeW && g_sizeH) {
+            printf("[cluster] cluster.layout=6wa but field 1F is %ux%u: using 6wb (write 6wa-force to override)\n",
+                   g_sizeW, g_sizeH);
+            g_lay = &k6wb;
+            return;
+        }
+        if (askSize(5, false, 0) == 1 && g_sizeW && g_sizeH) { w = g_sizeW; h = g_sizeH; }
+    }
     if (!w || !h) { w = 126; h = 77; }                  // forced 6wa without an answer: the size seen in the car
     use6wa(w, h);
     printf("[cluster] layout 6wa: picture field 5 is %ux%u, scale %.2f\n", w, h, g_sc);
@@ -944,7 +970,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atol(argv[++i]);
         else if (!strcmp(argv[i], "--layout") && i + 1 < argc && (!strcmp(argv[i + 1], "auto") || !strcmp(argv[i + 1], "6wa") ||
-                 !strcmp(argv[i + 1], "6wb"))) layout = argv[++i];
+                 !strcmp(argv[i + 1], "6wb") || !strcmp(argv[i + 1], "6wa-force"))) layout = argv[++i];
         else if (!strcmp(argv[i], "--frames")) frames = true;   // test frames in the drawing areas 0x1D, 0x21, 0x23
         else if (!strcmp(argv[i], "--bench")) doBench = true;
         else if (!strcmp(argv[i], "--bench2")) doBench2 = true;
@@ -955,7 +981,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--bmp") && i + 3 < argc) {   // --bmp VARIANT INST(hex) ROAD   e.g. --bmp 1 18 A66
             bmpVariant = atoi(argv[++i]); bmpInst = (unsigned)strtoul(argv[++i], 0, 16); bmpRoad = argv[++i];
         }
-        else { fprintf(stderr, "usage: %s [--seconds N] [--layout auto|6wa|6wb] [--hud] | --bmp VARIANT INST ROAD\n", argv[0]); return 2; }
+        else { fprintf(stderr, "usage: %s [--seconds N] [--layout auto|6wa|6wb|6wa-force] [--hud] | --bmp VARIANT INST ROAD\n", argv[0]); return 2; }
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
     g_fbInst = hud ? 2 : 0;
@@ -1010,6 +1036,12 @@ int main(int argc, char** argv) {
         pickLayout(layout);
     }
     const Layout& L = *g_lay;
+    if (g_lay == &k6wb) {
+        printf("[cluster] 6wb text: %s\n", utf16ForcedOff() ? "ISO-8859-15 (cluster.utf16 off)" :
+               "UTF-16BE for Chinese (cluster.utf16=1)");
+    } else {
+        printf("[cluster] 6wa text: UTF-16BE\n");
+    }
     const long long t0 = nowMs();
     bool shown = false, barShown = false;
     int drawn = -1000; long long drawnAngle = -999; std::string drawnExits, drawnLanes;
